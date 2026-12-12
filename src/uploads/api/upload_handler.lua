@@ -4,6 +4,13 @@ local json = require("json")
 
 local upload_lib = require("upload_lib")
 
+local function first_text(value: string | {string} | nil): string?
+    if type(value) == "table" then
+        return value[1]
+    end
+    return value
+end
+
 -- Upload file handler
 local function handler()
     local req, err = http.request()
@@ -117,10 +124,10 @@ local function handler()
     -- Parse metadata if provided
     local metadata = {}
     if form.values and form.values.metadata then
-        local metadata_str = form.values.metadata[1]
+        local metadata_str = first_text(form.values.metadata)
         if metadata_str then
             local decoded, decode_err = json.decode(metadata_str)
-            if not decode_err then
+            if not decode_err and type(decoded) == "table" then
                 metadata = decoded
             end
         end
@@ -128,13 +135,13 @@ local function handler()
 
     -- Extract upload token if provided
     if form.values and form.values.upload_token then
-        metadata.__upload_token = form.values.upload_token[1]
+        metadata.__upload_token = first_text(form.values.upload_token)
     end
 
     -- Determine storage type if specified
     local storage_type: string? = nil
     if form.values and form.values.storage_type then
-        storage_type = form.values.storage_type[1]
+        storage_type = first_text(form.values.storage_type)
     end
 
     -- Upload the file
