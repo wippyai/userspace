@@ -128,6 +128,11 @@ local function handler()
         if metadata_str then
             local decoded, decode_err = json.decode(metadata_str)
             if not decode_err and type(decoded) == "table" then
+                -- These belong to the upload lifecycle. The callback token has
+                -- its own form field below, separate from application metadata.
+                decoded.__pipeline_cursor = nil
+                decoded.__multipart_upload_id = nil
+                decoded.__upload_token = nil
                 metadata = decoded
             end
         end
