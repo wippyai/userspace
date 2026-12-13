@@ -94,9 +94,11 @@ function pipeline_lib.invoke_upload_token(upload, status, error_msg)
         return
     end
 
-    local payload, err = upload_tokens.unpack(tostring(upload.metadata.__upload_token))
-    if err then
-        print("Upload token unpack failed for", upload.uuid, ":", err)
+    -- Token decoding can raise when the callback key is unavailable. The upload
+    -- is already stored, so handle that failure like an unreadable token.
+    local ok, payload, err = pcall(upload_tokens.unpack, tostring(upload.metadata.__upload_token))
+    if not ok or err then
+        print("Upload token unpack failed for", upload.uuid, ":", err or payload)
         return
     end
 

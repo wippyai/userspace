@@ -241,6 +241,16 @@ publishes it again.
 |----------------------|---------|---------|
 | `queue_strategy` | `fifo` | `fifo`: run the upload each message names, in arrival order. `fair`: round-robin over users; each message is a work token |
 
+### Direct form uploads
+
+Send `POST /uploads` as `multipart/form-data` with a `file` field. Optional
+text fields are `metadata` (a JSON object), `storage_type` (the storage
+resource ID), and `upload_token` (the callback token). For repeated text
+fields, the handler uses the first value. It ignores malformed metadata and
+other JSON root types. The upload service owns `__pipeline_cursor`,
+`__multipart_upload_id`, and `__upload_token`; clients supply the token
+through the dedicated form field.
+
 ### Multipart Uploads
 
 For files larger than a single presigned PUT allows (5 GiB on S3), the module
