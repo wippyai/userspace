@@ -125,7 +125,7 @@ local function handler()
     local metadata = {}
     if form.values and form.values.metadata then
         local metadata_str = first_text(form.values.metadata)
-        if metadata_str then
+        if metadata_str and metadata_str:match("^%s*{") then
             local decoded, decode_err = json.decode(metadata_str)
             if not decode_err and type(decoded) == "table" then
                 -- These belong to the upload lifecycle. The callback token has
