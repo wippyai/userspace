@@ -12,6 +12,7 @@ local pipeline_lib = require("pipeline_lib")
 local recovery = require("recovery")
 local resources = require("uploads_resources")
 local content_repo = require("content_repo")
+local limits = require("upload_limits")
 
 local log = logger:named("upload_lib")
 
@@ -177,6 +178,68 @@ local function publish_to_queue(upload_id)
     end
 end
 
+local function open_storage(opts, storage_id)
+    if opts and opts.storage then
+        return opts.storage(storage_id)
+    end
+    return resources.get_s3(storage_id)
+end
+
+local function size_limits(opts)
+    if opts and opts.limits then
+        return opts.limits
+    end
+    return limits.load_config()
+end
+
+local function publisher(opts)
+    return (opts and opts.publish) or publish_to_queue
+end
+
+local function is_not_found(err)
+    if type(err) ~= "userdata" then
+        return false
+    end
+    local ok, kind = pcall(function()
+        return err:kind()
+    end)
+    return ok and kind == errors.NOT_FOUND
+end
+
+local REJECTED_KEY = "__size_rejected"
+
+local function discard_upload(upload, s3, reason)
+    log:warn("rejected uploaded bytes", {
+        upload_id = upload.uuid,
+        user_id = upload.user_id,
+        reason = tostring(reason),
+    })
+
+    local called, delete_err = pcall(function()
+        local _, err = s3:delete_objects({ tostring(upload.storage_path) })
+        return err
+    end)
+    s3:release()
+    if not called or delete_err then
+        log:error("failed to remove rejected upload bytes", {
+            upload_id = upload.uuid,
+            error = tostring(delete_err),
+        })
+    end
+
+    local metadata = pipeline_lib.merge_metadata(upload.metadata or {}, {
+        [REJECTED_KEY] = upload_lib.error_code(reason) or "rejected",
+    })
+    local _, mark_err = upload_repo.update_metadata(upload.uuid, metadata)
+    if mark_err then
+        log:error("failed to mark rejected upload", { upload_id = upload.uuid, error = tostring(mark_err) })
+    end
+    upload.metadata = metadata
+
+    pipeline_lib.fail_upload(upload, tostring(reason))
+    return nil, reason
+end
+
 local function invoke_on_delete(upload)
     if not upload.type_id or upload.type_id == "" then
         return
@@ -303,7 +366,17 @@ local function remove_upload_bytes(resolved_storage_id, storage_path)
     return true
 end
 
-function upload_lib.upload_file(user_id: string, file_data: string | stream.Stream, filename: string, size: number, mime_type: string?, storage_id: string?, metadata: any?)
+function upload_lib.upload_file(user_id: string, file_data: string | stream.Stream, filename: string, size: number, mime_type: string?, storage_id: string?, metadata: any?, opts: any?)
+    local config, config_err = size_limits(opts)
+    if not config then
+        return nil, config_err
+    end
+
+    local size_ok, size_err = limits.check_max(size, nil, config)
+    if not size_ok then
+        return nil, size_err
+    end
+
     local upload_uuid = generate_upload_id()
     local resolved_storage_id = resources.get_storage_id(storage_id)
 
@@ -393,7 +466,7 @@ function upload_lib.delete_upload(uuid)
     return upload_repo.delete(uuid)
 end
 
-function upload_lib.generate_presigned_url(user_id, filename, size, mime_type, expires_in, metadata)
+function upload_lib.generate_presigned_url(user_id, filename, size, mime_type, expires_in, metadata, opts)
     if not user_id or user_id == "" then
         return nil, "Invalid user ID"
     end
@@ -402,8 +475,14 @@ function upload_lib.generate_presigned_url(user_id, filename, size, mime_type, e
         return nil, "Invalid filename"
     end
 
-    if not size or type(size) ~= "number" or size <= 0 then
-        return nil, "Invalid file size"
+    local config, config_err = size_limits(opts)
+    if not config then
+        return nil, config_err
+    end
+
+    local size_ok, size_err = limits.check(size, limits.SINGLE_PUT_MAX, config)
+    if not size_ok then
+        return nil, size_err
     end
 
     local client_mime = mime_type or "application/octet-stream"
@@ -428,7 +507,7 @@ function upload_lib.generate_presigned_url(user_id, filename, size, mime_type, e
     local sanitized_filename = filename:gsub("[^%w%.%-_]", "_")
     local object_key = user_id .. "/" .. id .. "/" .. sanitized_filename
 
-    local s3, err = resources.get_s3()
+    local s3, err = open_storage(opts, nil)
     if err then
         return nil, err
     end
@@ -436,6 +515,7 @@ function upload_lib.generate_presigned_url(user_id, filename, size, mime_type, e
     local presigned_url
     presigned_url, err = s3:presigned_put_url(object_key, {
         expires_in = expires_in,
+        content_length = size,
         metadata = {
             user_id = user_id,
             original_name = filename,
@@ -477,7 +557,61 @@ function upload_lib.generate_presigned_url(user_id, filename, size, mime_type, e
     }
 end
 
-function upload_lib.complete_presigned_url(user_id, upload_id, etag, metadata_updates)
+local function verify_presigned_bytes(user_id, upload_id, opts)
+    if not user_id or user_id == "" or not upload_id or upload_id == "" then
+        return true
+    end
+
+    local upload = upload_repo.get(upload_id)
+    if not upload or upload.user_id ~= user_id or upload.status ~= "pending" then
+        return true
+    end
+
+    local config = size_limits(opts) or {}
+
+    local s3, s3_err = open_storage(opts, tostring(upload.storage_id))
+    if not s3 then
+        return nil, limits.storage_unavailable(tostring(s3_err), true)
+    end
+
+    local head, head_err = s3:head_object(tostring(upload.storage_path))
+    if head_err or not head then
+        s3:release()
+        if is_not_found(head_err) then
+            return nil, limits.not_received()
+        end
+        return nil, limits.storage_unavailable("Could not check the uploaded bytes: " .. tostring(head_err), true)
+    end
+
+    local declared = tonumber(upload.size)
+    local received = tonumber(head.size or 0)
+    if not received or received <= 0 then
+        s3:release()
+        return nil, limits.not_received("Storage did not report the size of the upload")
+    end
+
+    local rejection = nil
+    if received ~= declared then
+        rejection = limits.size_mismatch(declared, received)
+    else
+        local _, limit_err = limits.check_max(received, limits.SINGLE_PUT_MAX, config)
+        rejection = limit_err
+    end
+
+    if rejection then
+        return discard_upload(upload, s3, rejection)
+    end
+
+    s3:release()
+    return true
+end
+
+function upload_lib.complete_presigned_url(user_id, upload_id, etag, metadata_updates, opts)
+    local verified, verify_err = verify_presigned_bytes(user_id, upload_id, opts)
+    if not verified then
+        return nil, verify_err
+    end
+
     local upload, err = upload_repo.complete_s3_upload(
         user_id,
         upload_id,
@@ -490,7 +624,7 @@ function upload_lib.complete_presigned_url(user_id, upload_id, etag, metadata_up
         return nil, "Failed to update upload record: " .. err
     end
 
-    publish_to_queue(upload_id)
+    publisher(opts)(upload_id)
 
     pipeline_lib.invoke_upload_token(upload, pipeline_lib.STATUS.UPLOADED)
 
@@ -527,7 +661,7 @@ local function get_multipart_upload(user_id, upload_id)
     return upload
 end
 
-function upload_lib.create_multipart_upload(user_id, filename, size, mime_type, metadata)
+function upload_lib.create_multipart_upload(user_id, filename, size, mime_type, metadata, opts)
     if not user_id or user_id == "" then
         return nil, "Invalid user ID"
     end
@@ -536,8 +670,14 @@ function upload_lib.create_multipart_upload(user_id, filename, size, mime_type, 
         return nil, "Invalid filename"
     end
 
-    if not size or type(size) ~= "number" or size <= 0 then
-        return nil, "Invalid file size"
+    local config, config_err = size_limits(opts)
+    if not config then
+        return nil, config_err
+    end
+
+    local size_ok, size_err = limits.check(size, limits.MULTIPART_MAX, config)
+    if not size_ok then
+        return nil, size_err
     end
 
     metadata = metadata or {}
@@ -554,7 +694,7 @@ function upload_lib.create_multipart_upload(user_id, filename, size, mime_type, 
     local sanitized_filename = filename:gsub("[^%w%.%-_]", "_")
     local object_key = user_id .. "/" .. id .. "/" .. sanitized_filename
 
-    local s3, err = resources.get_s3()
+    local s3, err = open_storage(opts, nil)
     if err then
         return nil, err
     end
@@ -592,7 +732,7 @@ function upload_lib.create_multipart_upload(user_id, filename, size, mime_type, 
 
     if create_err then
         -- Don't leave an orphaned multipart upload accruing stored parts.
-        local s3c, s3c_err = resources.get_s3()
+        local s3c, s3c_err = open_storage(opts, nil)
         if not s3c_err then
             pcall(function() s3c:abort_multipart_upload(object_key, created.upload_id) end)
             s3c:release()
@@ -648,7 +788,7 @@ function upload_lib.multipart_part_urls(user_id, upload_id, part_numbers: {numbe
     return urls
 end
 
-function upload_lib.complete_multipart_upload(user_id, upload_id, parts: {{part_number: number, etag: string}}, metadata_updates: any?)
+function upload_lib.complete_multipart_upload(user_id, upload_id, parts: {{part_number: number, etag: string}}, metadata_updates: any?, opts: any?)
     local upload, err = get_multipart_upload(user_id, upload_id)
     if err then
         return nil, err
@@ -666,9 +806,11 @@ function upload_lib.complete_multipart_upload(user_id, upload_id, parts: {{part_
         return nil, "At least one completed part is required"
     end
 
+    local config = size_limits(opts) or {}
+
     local object_key = tostring(upload.storage_path)
 
-    local s3, s3_err = resources.get_s3(tostring(upload.storage_id))
+    local s3, s3_err = open_storage(opts, tostring(upload.storage_id))
     if s3_err then
         return nil, s3_err
     end
@@ -687,7 +829,9 @@ function upload_lib.complete_multipart_upload(user_id, upload_id, parts: {{part_
     -- Reconcile the declared size with what the storage actually holds —
     -- multipart is the one path where the backend can tell us for sure.
     local head, head_err = s3:head_object(object_key)
-    s3:release()
+    if head_err or not head then
+        head, head_err = s3:head_object(object_key)
+    end
 
     local metadata = upload.metadata or {}
     metadata[MULTIPART_ID_KEY] = nil
@@ -696,6 +840,22 @@ function upload_lib.complete_multipart_upload(user_id, upload_id, parts: {{part_
             metadata[k] = v
         end
     end
+
+    local stored = (not head_err and head) and tonumber(head.size or 0) or nil
+    if stored and stored > 0 then
+        local _, limit_err = limits.check_max(stored, limits.MULTIPART_MAX, config)
+        if limit_err then
+            upload.metadata = metadata
+            return discard_upload(upload, s3, limit_err)
+        end
+    elseif config.max_size then
+        upload.metadata = metadata
+        return discard_upload(upload, s3, limits.storage_unavailable(
+            "Could not check the size of the assembled upload: " .. tostring(head_err or "no size reported"),
+            false
+        ))
+    end
+    s3:release()
 
     local _, meta_err = upload_repo.update_metadata(upload_id, metadata)
     if meta_err then
@@ -721,7 +881,7 @@ function upload_lib.complete_multipart_upload(user_id, upload_id, parts: {{part_
         return nil, "Failed to update upload record: " .. tostring(status_err)
     end
 
-    publish_to_queue(upload_id)
+    publisher(opts)(upload_id)
 
     upload.status = "uploaded"
     upload.updated_at = updated.updated_at
@@ -786,6 +946,11 @@ function upload_lib.requeue(upload_id, opts)
         return nil, "Upload cannot be queued: " .. tostring(err or "not found")
     end
 
+    local rejected = upload.metadata and upload.metadata[REJECTED_KEY]
+    if rejected then
+        return nil, "Upload cannot be queued: its bytes were rejected (" .. tostring(rejected) .. ")"
+    end
+
     if upload.status == "pending" then
         return nil, "Upload cannot be queued: its bytes have not arrived yet"
     end
@@ -834,15 +999,40 @@ function upload_lib.error_code(err)
     return details.code
 end
 
+local FAILURES = {
+    [UNSUPPORTED_FORMAT] = { status = HTTP_UNSUPPORTED_MEDIA_TYPE, error = "This file type isn't supported." },
+    [limits.FILE_TOO_LARGE] = { status = 413, error = "This file is too large." },
+    [limits.SIZE_MISMATCH] = { status = 422, error = "The uploaded file does not match its declared size." },
+    [limits.NOT_RECEIVED] = { status = 409, error = "The file has not finished uploading." },
+    [limits.STORAGE_UNAVAILABLE] = { status = 503, error = "Storage could not be reached." },
+    -- The reason names the setting and its value: the log has it, clients do not.
+    [limits.LIMITS_INVALID] = { status = 500, error = "Uploads are unavailable.", hide_details = true },
+}
+
+local function is_retryable(err)
+    local ok, retryable = pcall(function()
+        return err:retryable()
+    end)
+    return ok and retryable == true
+end
+
 function upload_lib.failure_response(err, fallback_error)
-    if upload_lib.error_code(err) == UNSUPPORTED_FORMAT then
-        return HTTP_UNSUPPORTED_MEDIA_TYPE, {
+    local code = upload_lib.error_code(err)
+    local failure = code and FAILURES[code]
+    if failure then
+        local payload: {[string]: any} = {
             success = false,
-            code = UNSUPPORTED_FORMAT,
-            retryable = false,
-            error = "This file type isn't supported.",
-            details = tostring(err),
+            code = code,
+            retryable = is_retryable(err),
+            error = failure.error,
         }
+        if not failure.hide_details then
+            payload.details = tostring(err)
+        end
+        if code == limits.FILE_TOO_LARGE then
+            payload.max_size = err:details().max_size
+        end
+        return failure.status, payload
     end
     return 500, {
         success = false,

@@ -64,3 +64,12 @@ entries:
       icon: tabler:arrows-shuffle
       private: true
     default: fifo
+
+  # userspace.uploads.env:max_upload_size
+  - name: max_upload_size
+    kind: env.variable
+    meta:
+      comment: "Largest file an upload may carry (bytes, or a number with KiB, MiB, GiB or TiB); empty means no limit beyond what the storage accepts"
+      icon: tabler:file-upload
+      private: true
+    default: ""

@@ -271,6 +271,16 @@ entries:
       - entry: userspace.uploads.env:queue_strategy
         path: .default
 
+  # Upload size (see upload_limits)
+  - name: max_upload_size
+    kind: ns.requirement
+    meta:
+      description: "Largest file an upload may carry: a number of bytes or a number with KiB, MiB, GiB or TiB. Empty sets no limit of its own, and only what the storage accepts applies (5 GiB for one presigned PUT, 10,000 parts of 5 GiB for multipart)"
+    default: ""
+    targets:
+      - entry: userspace.uploads.env:max_upload_size
+        path: .default
+
   # Recovery of processing across restarts (see recovery_lib)
   - name: recovery_stale_after
     kind: ns.requirement
@@ -381,6 +391,7 @@ entries:
     imports:
       dispatch: userspace.uploads:dispatch_lib
       recovery: userspace.uploads:recovery_lib
+      upload_limits: userspace.uploads:upload_limits
     method: run
 
   - name: recover_pending.service
@@ -429,6 +440,16 @@ entries:
       upload_type: userspace.uploads:upload_type
       upload_tokens: userspace.uploads:upload_tokens
 
+  # userspace.uploads:upload_limits
+  - name: upload_limits
+    kind: library.lua
+    meta:
+      comment: Upload size limits — the storage's own ceilings, the configured max_upload_size, and the errors that report a size the upload cannot have
+    source: file://upload_limits.lua
+    modules:
+      - env
+      - logger
+
   # userspace.uploads:upload_lib
   - name: upload_lib
     kind: library.lua
@@ -450,6 +471,7 @@ entries:
       uploads_resources: userspace.uploads:uploads_resources
       content_repo: userspace.uploads:content_repo
       recovery: userspace.uploads:recovery_lib
+      upload_limits: userspace.uploads:upload_limits
 
   # userspace.uploads:upload_repo
   - name: upload_repo
@@ -506,4 +528,6 @@ entries:
       - entry: userspace.uploads.env:recovery_max_attempts
         path: .storage
       - entry: userspace.uploads.env:queue_strategy
+        path: .storage
+      - entry: userspace.uploads.env:max_upload_size
         path: .storage

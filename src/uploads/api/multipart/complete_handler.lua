@@ -54,6 +54,13 @@ local function handler()
     )
 
     if err then
+        if upload_lib.error_code(err) then
+            local status, payload = upload_lib.failure_response(err, "Failed to complete upload")
+            res:set_status(status)
+            res:write_json(payload)
+            return
+        end
+
         res:set_status(http.STATUS.NOT_FOUND)
         res:write_json({
             success = false,

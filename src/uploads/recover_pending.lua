@@ -2,6 +2,7 @@ local time = require("time")
 local logger = require("logger")
 local recovery = require("recovery")
 local dispatch = require("dispatch")
+local upload_limits = require("upload_limits")
 
 local log = logger:named("upload_recovery")
 
@@ -29,6 +30,11 @@ local function sweep(config, publish)
 end
 
 local function run()
+    local size_config = upload_limits.load_config()
+    if size_config then
+        log:info("upload size limit", { max_upload_size = size_config.max_size or "none" })
+    end
+
     local config = recovery.load_config()
     local publish = recovery.queue_publisher()
 

@@ -231,8 +231,9 @@ deferred and whose `updated_at` is newer than `recovery_stale_after` — because
 queuing a running upload would run it twice; `{ force = true }` overrides that
 for an operator who knows better. A caller that has just written to the row
 itself — a resume cursor, cleared flags — has made it look active and must
-pass `force` with its own reason for believing nothing is running. It works
-the same way under both
+pass `force` with its own reason for believing nothing is running. An upload
+whose bytes were rejected for their size is refused even with `force` (see
+[Upload size](#upload-size)). It works the same way under both
 strategies, so callers can switch to it before the strategy changes. If the
 publish fails, the row stays `queued` and the startup pass of recovery
 publishes it again.
@@ -248,8 +249,9 @@ text fields are `metadata` (a JSON object), `storage_type` (the storage
 resource ID), and `upload_token` (the callback token). For repeated text
 fields, the handler uses the first value. It ignores malformed metadata and
 other JSON root types. The upload service owns `__pipeline_cursor`,
-`__multipart_upload_id`, and `__upload_token`; clients supply the token
-through the dedicated form field.
+`__multipart_upload_id`, `__size_rejected`, and `__upload_token`; clients
+supply the token through the dedicated form field. A file over `max_upload_size` is refused
+with `413` (see [Upload size](#upload-size)).
 
 ### Multipart Uploads
 
@@ -269,7 +271,8 @@ HTTP endpoints (mounted on the configured router):
 The client PUTs each part to its presigned URL and collects the `ETag`
 response headers for complete. Every part except the last must be at least
 5 MiB. On complete the record's size is reconciled with the real object size
-reported by storage. Configure a bucket lifecycle rule
+reported by storage, and an object over the size limit is discarded (see
+[Upload size](#upload-size)). Configure a bucket lifecycle rule
 (`AbortIncompleteMultipartUpload`) as a backstop for uploads that are never
 completed or aborted.
 
@@ -285,6 +288,75 @@ local upload = upload_lib.complete_multipart_upload(user_id, created.upload_id, 
     { part_number = 3, etag = etag3 },
 })
 ```
+
+### Upload size
+
+A presigned URL is signed for the size the client declared: storage that
+checks signed headers (AWS S3, MinIO) refuses a PUT of any other length with
+`403 SignatureDoesNotMatch`, so the client must send exactly the declared
+number of bytes. A browser that PUTs the `File` it measured does that on its
+own.
+
+`POST /uploads/complete` then looks at what storage holds (one `HEAD`) before
+it accepts the upload:
+
+| Storage holds | Answer | The upload |
+|---------------|--------|------------|
+| the declared size, within the limit | `200` | moves on to processing |
+| nothing yet, or no size it reports | `409`, `code: upload_not_received` | stays `pending`; complete again once the PUT has finished |
+| a different size | `422`, `code: size_mismatch` | its bytes are deleted and it fails |
+| more than the limit | `413`, `code: file_too_large` | its bytes are deleted and it fails |
+| storage cannot be asked (an error, a refusal) | `503`, `code: storage_unavailable` | stays `pending`; try again |
+
+The `HEAD` needs `s3:GetObject` on the bucket. Without `s3:ListBucket`, S3
+answers for a key that does not exist yet with `403` instead of `404`, which
+comes back as `503 storage_unavailable` rather than `409`. Deleting rejected
+bytes needs `s3:DeleteObject`; on a versioned bucket the delete leaves a
+noncurrent version until a lifecycle rule removes it.
+
+An upload whose bytes were rejected is marked (`__size_rejected` in its
+metadata), and `upload_lib.requeue` refuses it, `force` or not: the delete
+may have failed, and a URL stays usable until it expires. The client starts a
+new upload instead.
+
+The runtime cannot sign a multipart part URL for a length, so a multipart
+upload is held to the limit twice: its declared size when it starts, and the
+assembled object on complete. An assembled object over the limit is deleted
+and the upload fails with `413`; within the limit, the record takes the size
+storage reports. When storage cannot report the size (it is asked twice), the
+declared one, already checked, is kept if no `max_upload_size` is set. With one
+set, the object is deleted and the upload fails with `503 storage_unavailable`
+and `retryable: false`, because nothing later would check it.
+
+Whatever the path, a size over the limit is answered with `413` and a body
+carrying `code: file_too_large` and `max_size`.
+
+The limit is the storage's own ceiling for the path, lowered by
+`max_upload_size` when that is set. The ceilings are what the S3 protocol can
+carry at all, so they refuse nothing that could have been stored: 5 TiB for one
+presigned PUT (the most MinIO and GCS accept; AWS refuses more than 5 GiB
+itself) and 10,000 parts of 5 GiB for multipart (an upper bound; providers cap
+objects lower). Direct form uploads have no ceiling of their own:
+`max_upload_size` is checked on the parsed file part, which means the form has
+already been received (the runtime does not cap a multipart request body).
+
+All of this relies on storage that enforces the signed `Content-Length`. One
+that does not would take bytes of another length, and a second PUT to a URL
+still valid after complete is not looked at again.
+
+| Dependency parameter | Default | Meaning |
+|----------------------|---------|---------|
+| `max_upload_size` | empty | Largest file an upload may carry: a number of bytes, or a number with `KB`, `MB`, `GB`, `TB` (powers of 1000) or `KiB`, `MiB`, `GiB`, `TiB` (powers of 1024). Pass it as a string, as in `value: "50MiB"` or `value: "52428800"`: a bare YAML number fails to load. Empty sets no limit of its own |
+
+`max_upload_size` is read with `env.get` in the caller's security scope, as the
+module reads its storage and database settings. A scope that may not read it
+gets no limit of its own, and the denial is logged as an error: where uploads
+run under restricted policies, allow `env.get` on
+`userspace.uploads.env:max_upload_size`. A value that cannot be read is logged
+and refuses presign, multipart start and form uploads with
+`500 upload_limits_invalid`, keeping the reason in the log; completing an
+upload already under way still checks its size, against the storage ceiling.
+The limit in force is logged at startup.
 
 ## Contract Bindings
 

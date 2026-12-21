@@ -97,7 +97,13 @@ local function handler()
     upload, err = upload_lib.complete_presigned_url(user_id, upload_id, etag, metadata_updates)
 
     if err then
-        -- Handle specific error cases
+        if upload_lib.error_code(err) then
+            local status, payload = upload_lib.failure_response(err, "Failed to complete upload")
+            res:set_status(status)
+            res:write_json(payload)
+            return
+        end
+
         res:set_status(http.STATUS.NOT_FOUND)
         res:write_json({
             success = false,

@@ -18,7 +18,7 @@ local function handler()
         return
     end
 
-    if not body.size or type(body.size) ~= "number" or body.size <= 0 then
+    if not body.size or type(body.size) ~= "number" or body.size <= 0 or body.size ~= math.floor(body.size) then
         res:set_status(http.STATUS.BAD_REQUEST)
         res:write_json({
             success = false,
