@@ -46,7 +46,7 @@ end
 
 -- Sends one request and returns the response; the gateway may still be
 -- starting, so a failed connection is retried for 10 s.
-local function send(method, path, options)
+local function send(method: string, path: string, options: any): any
     local response, err
     for _ = 1, 50 do
         if method == "POST" then
@@ -62,7 +62,7 @@ local function send(method, path, options)
 end
 
 -- Sends one request that must succeed and returns the decoded body.
-local function request(method, path, options)
+local function request(method: string, path: string, options: any): any
     local response = send(method, path, options)
     test.eq(response.status_code, 200, tostring(response.body))
     return json.decode(response.body)
