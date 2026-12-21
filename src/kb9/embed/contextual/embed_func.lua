@@ -83,7 +83,7 @@ local TITLE_GENERATION_USER_PROMPT = [[Based on this document summary, create a 
 local function calculate_worker_pool_size(chunk_count, max_workers)
     max_workers = max_workers or DEFAULT_WORKER_POOL_SIZE
     max_workers = math.min(max_workers, MAX_WORKER_POOL_SIZE)
-    max_workers = math.max(max_workers, MIN_WORKER_POOL_SIZE)
+    max_workers = math.floor(math.max(max_workers, MIN_WORKER_POOL_SIZE))
 
     if chunk_count <= 1 then
         return 1

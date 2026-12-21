@@ -31,7 +31,7 @@ entries:
     kind: http.service
     meta:
       comment: Test HTTP server
-    addr: :19086
+    addr: 127.0.0.1:19086
     lifecycle:
       auto_start: true
 
@@ -41,6 +41,21 @@ entries:
       comment: Test API router
       server: gateway
     prefix: /api
+    middleware:
+      - token_auth
+    options:
+      token_store: app:upload_tokens_store
+
+  - name: token_memory
+    kind: store.memory
+    max_size: 32
+    lifecycle:
+      auto_start: true
+
+  - name: upload_tokens_store
+    kind: security.token_store
+    store: token_memory
+    default_expiration: 5m
 
   - name: api.public
     kind: http.router
@@ -163,6 +178,49 @@ entries:
       - base64
     imports:
       upload_tokens: userspace.uploads:upload_tokens
+      test: wippy.test:test
+    method: run
+
+  - name: upload_test_allow
+    kind: security.policy
+    policy:
+      actions: "*"
+      resources: "*"
+      effect: allow
+    groups:
+      - app:upload_callback_test
+
+  - name: upload_test_deny_key
+    kind: security.policy
+    policy:
+      actions: env.get
+      resources: ENCRYPTION_KEY
+      effect: deny
+
+  - name: record_upload_callback
+    kind: function.lua
+    source: file://record_upload_callback.lua
+    modules:
+      - security
+    imports:
+      upload_lib: userspace.uploads:upload_lib
+    method: record
+
+  - name: upload_form_test
+    kind: function.lua
+    meta:
+      type: test
+      suite: uploads
+      name: Direct upload form
+    source: file://upload_form_test.lua
+    modules:
+      - http_client
+      - security
+      - fs
+      - json
+    imports:
+      upload_tokens: userspace.uploads:upload_tokens
+      upload_lib: userspace.uploads:upload_lib
       test: wippy.test:test
     method: run
 
