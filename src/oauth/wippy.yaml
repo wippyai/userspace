@@ -12,3 +12,7 @@ keywords:
 exclude_meta:
   type:
     - test
+exclude:
+  # The module's test workspace (src/oauth/test) declares app:* fixtures.
+  - "app:**"
+  - "app.**:*"
