@@ -1,0 +1,3 @@
+organization: userspace
+module: docscout-test
+description: Test application for the docscout module

@@ -164,7 +164,9 @@ local function analyze_document_chunks(doc_id, query, chunks_count, options)
         thinking_tokens = 0
     }
 
-    local query_prompt = QUERY_GENERATION_PROMPT:gsub("{{MAIN_QUERY}}", query)
+    local query_prompt = QUERY_GENERATION_PROMPT:gsub("{{MAIN_QUERY}}", function()
+        return query
+    end)
 
     local query_response, err = llm.structured_output(
         QUERY_SCHEMA,
@@ -259,7 +261,9 @@ local function analyze_document_chunks(doc_id, query, chunks_count, options)
     local field_extraction_instructions = generate_field_extraction_instructions(field_config)
 
     -- Create analysis system prompt with field instructions
-    local analysis_system_prompt = ANALYSIS_SYSTEM_PROMPT:gsub("{{FIELD_EXTRACTION_INSTRUCTIONS}}", field_extraction_instructions)
+    local analysis_system_prompt = ANALYSIS_SYSTEM_PROMPT:gsub("{{FIELD_EXTRACTION_INSTRUCTIONS}}", function()
+        return field_extraction_instructions
+    end)
 
     local analysis_builder = prompt.new()
 
