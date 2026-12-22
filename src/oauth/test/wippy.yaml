@@ -1,0 +1,3 @@
+organization: userspace
+module: oauth-test
+description: Test application for the oauth module
