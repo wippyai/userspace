@@ -24,6 +24,9 @@ entries:
       request_context: userspace.uploads.api.multipart:request_context
       upload_lib: userspace.uploads:upload_lib
     method: handler
+    security:
+      policies:
+        - userspace.uploads:settings_access
 
   # userspace.uploads.api.multipart:init_handler.endpoint
   - name: init_handler.endpoint
@@ -47,6 +50,9 @@ entries:
       request_context: userspace.uploads.api.multipart:request_context
       upload_lib: userspace.uploads:upload_lib
     method: handler
+    security:
+      policies:
+        - userspace.uploads:settings_access
 
   # userspace.uploads.api.multipart:parts_handler.endpoint
   - name: parts_handler.endpoint
@@ -70,6 +76,9 @@ entries:
       request_context: userspace.uploads.api.multipart:request_context
       upload_lib: userspace.uploads:upload_lib
     method: handler
+    security:
+      policies:
+        - userspace.uploads:settings_access
 
   # userspace.uploads.api.multipart:complete_handler.endpoint
   - name: complete_handler.endpoint
@@ -93,6 +102,9 @@ entries:
       request_context: userspace.uploads.api.multipart:request_context
       upload_lib: userspace.uploads:upload_lib
     method: handler
+    security:
+      policies:
+        - userspace.uploads:settings_access
 
   # userspace.uploads.api.multipart:abort_handler.endpoint
   - name: abort_handler.endpoint

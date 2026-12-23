@@ -304,6 +304,41 @@ entries:
       resources: userspace.uploads.env:max_upload_size
       effect: deny
 
+  # A caller with restricted policies: everything the uploads endpoints use,
+  # and no environment access at all.
+  - name: upload_test_allow_without_env
+    kind: security.policy
+    policy:
+      actions:
+        - "admin.*"
+        - "archive.*"
+        - "cdc.*"
+        - "cloudstorage.*"
+        - "contract.*"
+        - "db.*"
+        - "eval.*"
+        - "events.*"
+        - "exec.*"
+        - "fs.*"
+        - "funcs.*"
+        - "http_client.*"
+        - "hub.*"
+        - "network.*"
+        - "pg.*"
+        - "process.*"
+        - "queue.*"
+        - "registry.*"
+        - "security.*"
+        - "socket.*"
+        - "store.*"
+        - "system.*"
+        - "template.*"
+        - "tty.*"
+        - "websocket.*"
+        - "workflow.*"
+      resources: "*"
+      effect: allow
+
   - name: record_upload_callback
     kind: function.lua
     source: file://record_upload_callback.lua

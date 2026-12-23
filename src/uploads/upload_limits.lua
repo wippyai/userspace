@@ -181,11 +181,11 @@ function upload_limits.parse_config(raw)
     return { max_size = bytes }
 end
 
--- The setting is read in the caller's security scope, the way the module reads
--- its storage and database settings. A scope that may not read it gets no
--- limit of its own, with an error in the log, rather than an outage: on
--- upgrade, a deployment whose policies allow only the keys it knew about
--- would otherwise lose every upload without ever having set a limit.
+-- The module's HTTP handlers read this through the userspace.uploads:settings_access
+-- policy, whatever the caller's policies grant. Code calling upload_lib from
+-- its own functions reads it in its own scope; a scope that may not read it
+-- (an explicit deny, or no grant there) gets no limit of its own, with an
+-- error in the log, rather than an outage.
 function upload_limits.load_config()
     local value, err = env.get(ENV_MAX_SIZE)
     if err then
@@ -199,7 +199,7 @@ function upload_limits.load_config()
 
     local config, parse_err = upload_limits.parse_config({ max_size = value })
     if not config then
-        log:error("max_upload_size is invalid; uploads are refused until it is fixed", {
+        log:error("max_upload_size is invalid; new uploads are refused until it is fixed, uploads under way are held to the storage ceiling", {
             value = value,
             error = parse_err,
         })

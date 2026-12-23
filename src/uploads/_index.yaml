@@ -275,11 +275,21 @@ entries:
   - name: max_upload_size
     kind: ns.requirement
     meta:
-      description: "Largest file an upload may carry: a number of bytes or a number with KiB, MiB, GiB or TiB. Empty sets no limit of its own, and only what the storage accepts applies (5 GiB for one presigned PUT, 10,000 parts of 5 GiB for multipart)"
+      description: "Largest file an upload may carry, as a string: a number of bytes, or a number with KB, MB, GB, TB (powers of 1000) or KiB, MiB, GiB, TiB (powers of 1024). Empty sets no limit of its own, and only what the storage accepts applies (5 TiB for one presigned PUT, 10,000 parts of 5 GiB for multipart). The module's HTTP handlers read it whatever the caller's policies grant; code that calls upload_lib from its own functions reads it in their scope, and where that scope may not read it no limit of its own applies (an error is logged)"
     default: ""
     targets:
       - entry: userspace.uploads.env:max_upload_size
         path: .default
+
+  # userspace.uploads:settings_access
+  - name: settings_access
+    kind: security.policy
+    meta:
+      comment: Lets the module's HTTP handlers read the module's own settings whatever the caller's policies grant; an explicit deny in them still wins
+    policy:
+      actions: env.get
+      resources: "userspace.uploads.env:*"
+      effect: allow
 
   # Recovery of processing across restarts (see recovery_lib)
   - name: recovery_stale_after

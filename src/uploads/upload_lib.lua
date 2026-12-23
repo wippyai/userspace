@@ -196,14 +196,31 @@ local function publisher(opts)
     return (opts and opts.publish) or publish_to_queue
 end
 
-local function is_not_found(err)
+local function error_kind(err)
     if type(err) ~= "userdata" then
-        return false
+        return nil
     end
     local ok, kind = pcall(function()
         return err:kind()
     end)
-    return ok and kind == errors.NOT_FOUND
+    if ok then
+        return kind
+    end
+    return nil
+end
+
+-- A HEAD without Content-Length reads as size 0, so 0 counts only when the
+-- header says so; nil means storage reported no size at all.
+local function stored_size(head)
+    local size = tonumber(head.size or 0) or 0
+    if size > 0 then
+        return size
+    end
+    local headers = head.headers
+    if type(headers) == "table" and headers["content-length"] ~= nil then
+        return tonumber(headers["content-length"])
+    end
+    return nil
 end
 
 local REJECTED_KEY = "__size_rejected"
@@ -577,15 +594,22 @@ local function verify_presigned_bytes(user_id, upload_id, opts)
     local head, head_err = s3:head_object(tostring(upload.storage_path))
     if head_err or not head then
         s3:release()
-        if is_not_found(head_err) then
+        local kind = error_kind(head_err)
+        if kind == errors.NOT_FOUND then
             return nil, limits.not_received()
         end
-        return nil, limits.storage_unavailable("Could not check the uploaded bytes: " .. tostring(head_err), true)
+        log:error("failed to check uploaded bytes", { upload_id = upload.uuid, error = tostring(head_err) })
+        -- A refusal (no s3:GetObject, or no s3:ListBucket for a key not there
+        -- yet) does not go away when the client asks again.
+        return nil, limits.storage_unavailable(
+            "Could not check the uploaded bytes: " .. tostring(head_err),
+            kind ~= errors.PERMISSION_DENIED
+        )
     end
 
     local declared = tonumber(upload.size)
-    local received = tonumber(head.size or 0)
-    if not received or received <= 0 then
+    local received = stored_size(head)
+    if not received then
         s3:release()
         return nil, limits.not_received("Storage did not report the size of the upload")
     end
@@ -1004,8 +1028,8 @@ local FAILURES = {
     [limits.FILE_TOO_LARGE] = { status = 413, error = "This file is too large." },
     [limits.SIZE_MISMATCH] = { status = 422, error = "The uploaded file does not match its declared size." },
     [limits.NOT_RECEIVED] = { status = 409, error = "The file has not finished uploading." },
-    [limits.STORAGE_UNAVAILABLE] = { status = 503, error = "Storage could not be reached." },
-    -- The reason names the setting and its value: the log has it, clients do not.
+    -- These reasons name buckets, keys and settings: the log has them, clients do not.
+    [limits.STORAGE_UNAVAILABLE] = { status = 503, error = "Storage could not be reached.", hide_details = true },
     [limits.LIMITS_INVALID] = { status = 500, error = "Uploads are unavailable.", hide_details = true },
 }
 

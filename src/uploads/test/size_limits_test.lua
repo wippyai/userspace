@@ -22,6 +22,7 @@ local S3_ID = "app:uploads.s3"
 local MAX_SIZE_ENV = "userspace.uploads.env:max_upload_size"
 local FAKE_S3_STORE = "app:fake_s3_store"
 local DENY_SIZE_LIMIT = "app:upload_test_deny_size_limit"
+local ALLOW_WITHOUT_ENV = "app:upload_test_allow_without_env"
 
 -- Sets max_upload_size in the environment while fn runs. The test app keeps
 -- its environment in a file, so the value is cleared even when fn fails, or
@@ -36,9 +37,9 @@ local function with_max_upload_size(value, fn)
     end
 end
 
--- A stand-in for the S3 handle: objects maps keys to { size = n }, with
--- fail_heads = k to fail the first k HEADs or error = err to fail them all;
--- calls records what the code under test asked for.
+-- A stand-in for the S3 handle: objects maps keys to { size = n, headers = t },
+-- with fail_heads = k to fail the first k HEADs or error = err to fail them
+-- all; calls records what the code under test asked for.
 local function fake_storage(objects)
     local calls = { opened = 0, released = 0, head = {}, deleted = {}, completed = {}, presigned = {} }
     local storage = {}
@@ -56,7 +57,7 @@ local function fake_storage(objects)
         if object.error then
             return nil, object.error
         end
-        return { size = object.size, etag = "\"etag\"" }
+        return { size = object.size, etag = "\"etag\"", headers = object.headers }
     end
 
     function storage:delete_objects(keys)
@@ -126,9 +127,9 @@ local function deleted_by_fake_s3(key)
     return value == true
 end
 
-local function bearer_for(user, extra_policies)
+local function bearer_for(user, extra_policies, base_policy)
     local tokens = assert(security.token_store("app:upload_tokens_store"))
-    local policies = { assert(security.policy("app:upload_test_allow")) }
+    local policies = { assert(security.policy(base_policy or "app:upload_test_allow")) }
     for _, id in ipairs(extra_policies or {}) do
         policies[#policies + 1] = assert(security.policy(id))
     end
@@ -137,10 +138,10 @@ local function bearer_for(user, extra_policies)
     return bearer
 end
 
-local function post_json(user, path, payload, extra_policies)
+local function post_json(user, path, payload, extra_policies, base_policy)
     local response = assert(client.post("http://127.0.0.1:19086/api" .. path, {
         headers = {
-            Authorization = "Bearer " .. bearer_for(user, extra_policies),
+            Authorization = "Bearer " .. bearer_for(user, extra_policies, base_policy),
             ["Content-Type"] = "application/json",
         },
         body = json.encode(payload),
@@ -318,6 +319,7 @@ local function define_tests()
             test.eq(outage_status, 503)
             test.eq(outage.code, "storage_unavailable")
             test.eq(outage.retryable, true)
+            test.is_nil(outage.details, "the storage error stays in the log")
 
             local _, final = upload_lib.failure_response(upload_limits.storage_unavailable("down", false), "Failed")
             test.eq(final.retryable, false)
@@ -498,6 +500,39 @@ local function define_tests()
             test.eq(status_of(id), "pending")
             test.eq(#calls.deleted, 0)
             test.eq(calls.released, calls.opened)
+            test.eq(#published, 0)
+            upload_repo.delete(id)
+        end)
+
+        it("does not ask the client to retry when storage refuses access", function()
+            local id, key = pending_upload("complete-size-user", 1234)
+            local refusal = errors.new({ message = "access denied", kind = errors.PERMISSION_DENIED, retryable = false })
+            local open, calls = fake_storage({ [key] = { error = refusal } })
+            local published, publish = recorder()
+
+            local _, err = upload_lib.complete_presigned_url(
+                "complete-size-user", id, nil, nil, { storage = open, limits = {}, publish = publish }
+            )
+            test.eq(upload_lib.error_code(err), upload_limits.STORAGE_UNAVAILABLE)
+            test.eq(err:retryable(), false)
+            test.eq(status_of(id), "pending")
+            test.eq(#calls.deleted, 0)
+            test.eq(#published, 0)
+            upload_repo.delete(id)
+        end)
+
+        it("takes an empty object storage reports for a mismatch", function()
+            local id, key = pending_upload("complete-size-user", 1234)
+            local open, calls = fake_storage({ [key] = { size = 0, headers = { ["content-length"] = "0" } } })
+            local published, publish = recorder()
+
+            local _, err = upload_lib.complete_presigned_url(
+                "complete-size-user", id, nil, nil, { storage = open, limits = {}, publish = publish }
+            )
+            test.eq(upload_lib.error_code(err), upload_limits.SIZE_MISMATCH)
+            test.eq(err:details().received, 0)
+            test.eq(calls.deleted[1], key)
+            test.eq(status_of(id), "error")
             test.eq(#published, 0)
             upload_repo.delete(id)
         end)
@@ -765,7 +800,22 @@ local function define_tests()
             test.eq(multipart_status, 413)
         end)
 
-        it("applies no limit of its own where the caller's scope cannot read the setting", function()
+        it("reads the setting through the module's policy where the caller's policies do not grant it", function()
+            with_max_upload_size("1KiB", function()
+                local status, body = post_json("http-scope-user", "/uploads/presigned", {
+                    filename = "report.rtf", size = 2048, content_type = "application/rtf",
+                }, nil, ALLOW_WITHOUT_ENV)
+                test.eq(status, 413)
+                test.eq(body.max_size, 1024)
+            end)
+
+            local id = presign_over_http("http-scope-user", "stored-1234.rtf", 1234)
+            local status = post_json("http-scope-user", "/uploads/complete", { upload_id = id }, nil, ALLOW_WITHOUT_ENV)
+            test.eq(status, 200)
+            upload_repo.delete(id)
+        end)
+
+        it("applies no limit of its own where the caller's policies deny reading the setting", function()
             with_max_upload_size("1KiB", function()
                 local status, body = post_json("http-scope-user", "/uploads/presigned", {
                     filename = "report.rtf", size = 2048, content_type = "application/rtf",
@@ -828,14 +878,25 @@ local function define_tests()
             upload_repo.delete(id)
         end)
 
-        it("answers complete with 503 when storage refuses to say", function()
+        it("answers complete with 503, not to be retried, when storage refuses access", function()
             local id = presign_over_http("http-complete-user", "denied-1234.rtf", 1234)
 
             local status, body = post_json("http-complete-user", "/uploads/complete", { upload_id = id })
             test.eq(status, 503)
             test.eq(body.code, "storage_unavailable")
-            test.eq(body.retryable, true)
+            test.eq(body.retryable, false)
+            test.is_nil(body.details)
             test.eq(status_of(id), "pending")
+            upload_repo.delete(id)
+        end)
+
+        it("answers complete with 422 when storage holds an empty object", function()
+            local id = presign_over_http("http-complete-user", "stored-0.rtf", 1234)
+
+            local status, body = post_json("http-complete-user", "/uploads/complete", { upload_id = id })
+            test.eq(status, 422)
+            test.eq(body.code, "size_mismatch")
+            test.eq(status_of(id), "error")
             upload_repo.delete(id)
         end)
 

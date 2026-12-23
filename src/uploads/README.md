@@ -304,15 +304,18 @@ it accepts the upload:
 |---------------|--------|------------|
 | the declared size, within the limit | `200` | moves on to processing |
 | nothing yet, or no size it reports | `409`, `code: upload_not_received` | stays `pending`; complete again once the PUT has finished |
-| a different size | `422`, `code: size_mismatch` | its bytes are deleted and it fails |
+| a different size, an empty object included | `422`, `code: size_mismatch` | its bytes are deleted and it fails |
 | more than the limit | `413`, `code: file_too_large` | its bytes are deleted and it fails |
-| storage cannot be asked (an error, a refusal) | `503`, `code: storage_unavailable` | stays `pending`; try again |
+| storage cannot be reached | `503`, `code: storage_unavailable`, `retryable: true` | stays `pending`; try again |
+| storage refuses access | `503`, `code: storage_unavailable`, `retryable: false` | stays `pending`; the bucket permissions need fixing |
 
-The `HEAD` needs `s3:GetObject` on the bucket. Without `s3:ListBucket`, S3
-answers for a key that does not exist yet with `403` instead of `404`, which
-comes back as `503 storage_unavailable` rather than `409`. Deleting rejected
-bytes needs `s3:DeleteObject`; on a versioned bucket the delete leaves a
-noncurrent version until a lifecycle rule removes it.
+The `HEAD` needs `s3:GetObject` on the bucket: credentials that may write but
+not read could complete uploads before this check existed and cannot now.
+Without `s3:ListBucket`, S3 answers for a key that does not exist yet with `403`
+instead of `404`, which comes back as the refusal above rather than as `409`.
+Deleting rejected bytes needs `s3:DeleteObject`; on a versioned bucket the
+delete leaves a noncurrent version until a lifecycle rule removes it. The
+storage error behind a `503` is logged, not returned.
 
 An upload whose bytes were rejected is marked (`__size_rejected` in its
 metadata), and `upload_lib.requeue` refuses it, `force` or not: the delete
@@ -348,15 +351,19 @@ still valid after complete is not looked at again.
 |----------------------|---------|---------|
 | `max_upload_size` | empty | Largest file an upload may carry: a number of bytes, or a number with `KB`, `MB`, `GB`, `TB` (powers of 1000) or `KiB`, `MiB`, `GiB`, `TiB` (powers of 1024). Pass it as a string, as in `value: "50MiB"` or `value: "52428800"`: a bare YAML number fails to load. Empty sets no limit of its own |
 
-`max_upload_size` is read with `env.get` in the caller's security scope, as the
-module reads its storage and database settings. A scope that may not read it
-gets no limit of its own, and the denial is logged as an error: where uploads
-run under restricted policies, allow `env.get` on
-`userspace.uploads.env:max_upload_size`. A value that cannot be read is logged
-and refuses presign, multipart start and form uploads with
-`500 upload_limits_invalid`, keeping the reason in the log; completing an
-upload already under way still checks its size, against the storage ceiling.
-The limit in force is logged at startup.
+The module's HTTP handlers carry the policy `userspace.uploads:settings_access`,
+which lets them read the module's own settings (`userspace.uploads.env:*`)
+whatever the caller's policies grant, so restricted user policies do not hide
+the limit. An explicit deny of `env.get` on the key in the caller's policies
+still wins; then no limit of its own applies and each upload logs an error.
+Code that calls `upload_lib` from its own functions reads the setting in their
+security scope: give such a function the same policy (`security.policies`) or
+allow `env.get` on `userspace.uploads.env:max_upload_size` there.
+
+A value that cannot be read is logged and refuses presign, multipart start and
+form uploads with `500 upload_limits_invalid`, keeping the reason in the log;
+completing an upload already under way still checks its size, against the
+storage ceiling. The limit in force is logged at startup.
 
 ## Contract Bindings
 
