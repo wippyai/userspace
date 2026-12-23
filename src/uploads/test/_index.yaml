@@ -57,6 +57,106 @@ entries:
     store: token_memory
     default_expiration: 5m
 
+  # Presigning is a local signature over static credentials. What this storage
+  # does send (HEAD, DeleteObjects, CompleteMultipartUpload) goes to the fake
+  # S3 below, which answers from the object name.
+  - name: aws_config
+    kind: config.aws
+    meta:
+      comment: Fake static credentials for signing presigned URLs in tests
+    region: us-east-1
+    access_key_id: test-access-key
+    secret_access_key: test-secret-key
+
+  - name: uploads.s3
+    kind: cloudstorage.s3
+    meta:
+      comment: S3 storage the upload tests sign against, served by the fake S3 below
+      depends_on:
+        - app:aws_config
+    bucket: uploads-test
+    config: app:aws_config
+    endpoint: http://127.0.0.1:19086/api/public/s3
+
+  # The fake S3 answers anonymous requests, so it gets exactly the store
+  # access it needs to remember deletions.
+  - name: fake_s3_store_access
+    kind: security.policy
+    policy:
+      actions:
+        - store.get
+        - store.key.set
+      resources: app:fake_s3_store
+      effect: allow
+
+  - name: fake_s3_store
+    kind: store.memory
+    meta:
+      comment: Keys the fake S3 was asked to delete
+    max_size: 256
+    lifecycle:
+      auto_start: true
+
+  - name: fake_s3_head
+    kind: function.lua
+    meta:
+      comment: Answers S3 HEAD requests for the upload tests from the object name
+    source: file://fake_s3.lua
+    modules:
+      - http
+      - store
+    method: head
+
+  - name: fake_s3_head.endpoint
+    kind: http.endpoint
+    meta:
+      comment: Path-style HEAD for objects keyed user/upload/name in the test bucket
+      router: app:api.public
+    method: HEAD
+    func: fake_s3_head
+    path: /s3/uploads-test/{user}/{id}/{name}
+
+  - name: fake_s3_delete
+    kind: function.lua
+    meta:
+      comment: Answers S3 DeleteObjects and remembers the keys
+    source: file://fake_s3.lua
+    modules:
+      - http
+      - store
+    method: delete_objects
+    security:
+      policies:
+        - app:fake_s3_store_access
+
+  - name: fake_s3_delete.endpoint
+    kind: http.endpoint
+    meta:
+      comment: Path-style DeleteObjects on the test bucket
+      router: app:api.public
+    method: POST
+    func: fake_s3_delete
+    path: /s3/uploads-test
+
+  - name: fake_s3_complete
+    kind: function.lua
+    meta:
+      comment: Answers S3 CompleteMultipartUpload for any parts
+    source: file://fake_s3.lua
+    modules:
+      - http
+      - store
+    method: complete_multipart
+
+  - name: fake_s3_complete.endpoint
+    kind: http.endpoint
+    meta:
+      comment: Path-style CompleteMultipartUpload for objects keyed user/upload/name
+      router: app:api.public
+    method: POST
+    func: fake_s3_complete
+    path: /s3/uploads-test/{user}/{id}/{name}
+
   - name: api.public
     kind: http.router
     meta:
@@ -196,6 +296,48 @@ entries:
       actions: env.get
       resources: ENCRYPTION_KEY
       effect: deny
+
+  - name: upload_test_deny_size_limit
+    kind: security.policy
+    policy:
+      actions: env.get
+      resources: userspace.uploads.env:max_upload_size
+      effect: deny
+
+  # A caller with restricted policies: everything the uploads endpoints use,
+  # and no environment access at all.
+  - name: upload_test_allow_without_env
+    kind: security.policy
+    policy:
+      actions:
+        - "admin.*"
+        - "archive.*"
+        - "cdc.*"
+        - "cloudstorage.*"
+        - "contract.*"
+        - "db.*"
+        - "eval.*"
+        - "events.*"
+        - "exec.*"
+        - "fs.*"
+        - "funcs.*"
+        - "http_client.*"
+        - "hub.*"
+        - "network.*"
+        - "pg.*"
+        - "process.*"
+        - "queue.*"
+        - "registry.*"
+        - "security.*"
+        - "socket.*"
+        - "store.*"
+        - "system.*"
+        - "template.*"
+        - "tty.*"
+        - "websocket.*"
+        - "workflow.*"
+      resources: "*"
+      effect: allow
 
   - name: record_upload_callback
     kind: function.lua
@@ -453,5 +595,27 @@ entries:
       upload_lib: userspace.uploads:upload_lib
       upload_repo: userspace.uploads:upload_repo
       pipeline_lib: userspace.uploads:pipeline_lib
+      test: wippy.test:test
+    method: run
+
+  - name: size_limits_test
+    kind: function.lua
+    meta:
+      name: Upload size limits
+      type: test
+      suite: uploads
+      comment: A declared size is bound into the presigned URL, checked against what storage holds on complete, and capped by the configured max
+    source: file://size_limits_test.lua
+    modules:
+      - uuid
+      - json
+      - env
+      - store
+      - http_client
+      - security
+    imports:
+      upload_lib: userspace.uploads:upload_lib
+      upload_repo: userspace.uploads:upload_repo
+      upload_limits: userspace.uploads:upload_limits
       test: wippy.test:test
     method: run

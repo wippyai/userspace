@@ -68,9 +68,8 @@ local function handler()
         return
     end
 
-    -- Parse multipart form with size limit
-    local max_size = 50 * 1024 * 1024 -- 50MB limit
-    local form, err = req:parse_multipart(max_size)
+    local max_memory = 50 * 1024 * 1024
+    local form, err = req:parse_multipart(max_memory)
     if err then
         res:set_status(http.STATUS.BAD_REQUEST)
         res:write_json({
@@ -133,6 +132,7 @@ local function handler()
                 decoded.__pipeline_cursor = nil
                 decoded.__multipart_upload_id = nil
                 decoded.__upload_token = nil
+                decoded.__size_rejected = nil
                 metadata = decoded
             end
         end

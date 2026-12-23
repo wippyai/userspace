@@ -148,13 +148,13 @@ local function define_tests()
         end)
 
         it("detects storage backends by configured id", function()
-            -- The test app wires only filesystem storage; both the default
-            -- and explicit fs ids must not be treated as cloud storage.
+            -- Filesystem storage, by default or by its id, is not cloud
+            -- storage, and neither is a resource of another kind.
             test.eq(resources.is_cloud_storage(nil), false)
             test.eq(resources.is_cloud_storage("app:uploads"), false)
             test.eq(resources.is_cloud_storage("app:db"), false)
-            -- The configured S3 id is cloud storage by definition, even
-            -- when no such registry entry exists in this environment.
+            -- The configured S3 id is cloud storage by definition, whether or
+            -- not a registry entry backs it (the test app has one).
             test.eq(resources.is_cloud_storage(resources.get_s3_id()), true)
         end)
     end)
