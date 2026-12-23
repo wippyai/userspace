@@ -11,3 +11,7 @@ keywords:
 exclude_meta:
   type:
     - test
+exclude:
+  # The module's test workspace (src/docscout/test) declares app:* fixtures.
+  - "app:**"
+  - "app.**:*"

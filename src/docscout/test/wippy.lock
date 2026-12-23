@@ -1,0 +1,9 @@
+directories:
+    modules: .wippy
+    src: .
+modules:
+    - name: userspace/docscout
+      version: 0.0.0
+    - name: wippy/test
+      version: 0.4.25
+      hash: 7f173a9347ae2bc24ac01f9247696124cac6350b6c499e1d8a78950b49e45bae

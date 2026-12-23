@@ -14,8 +14,11 @@ local function string_replace(text, find, replace)
 
     -- Escape special pattern characters in find string
     local escaped_find = find:gsub("([%(%)%.%+%-%*%?%[%]%^%$%%])", "%%%1")
+    local replacement = replace or ""
 
-    return text:gsub(escaped_find, replace or "")
+    return (text:gsub(escaped_find, function()
+        return replacement
+    end))
 end
 
 local function handle(args)
@@ -141,4 +144,7 @@ local function handle(args)
     )
 end
 
-return { handle = handle }
+return {
+    handle = handle,
+    string_replace = string_replace,
+}

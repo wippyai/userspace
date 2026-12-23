@@ -1,0 +1,15 @@
+version: "1.0"
+workspace:
+  replacements:
+    userspace/docscout: ..
+
+override:
+  "userspace.docscout:analyzer:imports.llm": "app:stub_llm"
+  "userspace.docscout:analyzer:imports.prompt": "app:stub_prompt"
+  "userspace.docscout:analyzer:imports.embeddings": "app:stub_embeddings"
+  "userspace.docscout:extractor:imports.llm": "app:stub_llm"
+  "userspace.docscout:state:imports.embeddings": "app:stub_embeddings"
+  "userspace.docscout.agents:list_files:imports.upload_repo": "app:stub_empty"
+  "userspace.docscout.agents:list_models:imports.models": "app:stub_empty"
+  "userspace.docscout.agents:scout_document:imports.embeddings": "app:stub_embeddings"
+  "userspace.docscout.agents:scout_document:imports.upload_repo": "app:stub_empty"

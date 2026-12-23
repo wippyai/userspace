@@ -1,0 +1,42 @@
+version: "1.0"
+namespace: app
+
+entries:
+  - name: dep.userspace.docscout
+    kind: ns.dependency
+    component: userspace/docscout
+    version: "*"
+
+  - name: dep.wippy.test
+    kind: ns.dependency
+    component: wippy/test
+    version: "*"
+
+  - name: stub_llm
+    kind: library.lua
+    source: file://stub_llm.lua
+
+  - name: stub_prompt
+    kind: library.lua
+    source: file://stub_prompt.lua
+
+  - name: stub_embeddings
+    kind: library.lua
+    source: file://stub_embeddings.lua
+
+  - name: stub_empty
+    kind: library.lua
+    source: file://stub_empty.lua
+
+  - name: analyzer_test
+    kind: function.lua
+    meta:
+      name: Docscout analyzer prompt substitution
+      type: test
+      suite: docscout
+    source: file://analyzer_test.lua
+    modules:
+      - funcs
+    imports:
+      test: wippy.test:test
+    method: run
