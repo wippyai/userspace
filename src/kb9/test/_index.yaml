@@ -145,3 +145,34 @@ entries:
       store: userspace.kb9.persist:store
       test: wippy.test:test
     method: run
+
+  - name: stub_embed
+    kind: function.lua
+    source: file://stub_embed.lua
+    modules:
+      - uuid
+    method: handle
+
+  - name: stub_embedder
+    kind: contract.binding
+    contracts:
+      - contract: userspace.kb9:kb9_embed_contract
+        methods:
+          embed: app:stub_embed
+
+  - name: access_test
+    kind: function.lua
+    meta:
+      name: KB9 access
+      type: test
+      suite: kb9
+    source: file://access_test.lua
+    modules:
+      - funcs
+      - http_client
+      - json
+      - security
+      - uuid
+    imports:
+      test: wippy.test:test
+    method: run

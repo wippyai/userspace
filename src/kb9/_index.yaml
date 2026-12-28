@@ -223,11 +223,11 @@ entries:
             format: application/schema+json
       - name: execute_commands
         description: |
-          Execute one or more KB9 operations (create, update, delete nodes/edges, etc.).
+          Execute one or more KB9 operations (create, update, delete nodes, etc.).
           Commands are sent to the KB9 process for transactional execution.
           Calling: execute_commands(request_dto)
         input_schemas:
-          - definition: "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"commands\": {\n      \"type\": \"array\",\n      \"description\": \"Array of commands to execute\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"type\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"CREATE_NODE\",\n              \"UPDATE_NODE\", \n              \"DELETE_NODE\",\n              \"DELETE_NODES\",\n              \"MOVE_NODE\",\n              \"CREATE_EDGE\",\n              \"UPDATE_EDGE\",\n              \"DELETE_EDGE\", \n              \"DELETE_EDGES\",\n              \"UPSERT_EMBEDDING\",\n              \"DELETE_EMBEDDING\"\n            ]\n          },\n          \"payload\": {\n            \"type\": \"object\",\n            \"additionalProperties\": true\n          }\n        },\n        \"required\": [\"type\", \"payload\"]\n      },\n      \"minItems\": 1\n    }\n  },\n  \"required\": [\"commands\"]\n}\n"
+          - definition: "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"commands\": {\n      \"type\": \"array\",\n      \"description\": \"Array of commands to execute\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"type\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"CREATE_NODE\",\n              \"UPDATE_NODE\", \n              \"DELETE_NODE\",\n              \"DELETE_NODES\",\n              \"MOVE_NODE\",\n              \"UPSERT_EMBEDDING\",\n              \"DELETE_EMBEDDING\"\n            ]\n          },\n          \"payload\": {\n            \"type\": \"object\",\n            \"additionalProperties\": true\n          }\n        },\n        \"required\": [\"type\", \"payload\"]\n      },\n      \"minItems\": 1\n    }\n  },\n  \"required\": [\"commands\"]\n}\n"
             format: application/schema+json
         output_schemas:
           - definition: |

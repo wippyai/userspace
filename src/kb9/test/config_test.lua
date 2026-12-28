@@ -10,11 +10,13 @@ local API = "http://127.0.0.1:19088/api/userspace/kb/kb9"
 local BASIC_EMBEDDER = "userspace.kb9.embed.basic:basic_embedder"
 local BASIC_SEARCH = "userspace.kb9.query.basic:basic_vector"
 local ADAPTIVE_SEARCH = "userspace.kb9.query.adaptive:adaptive_search"
+local STUB_EMBEDDER = "app:stub_embedder"
+local BASE_ITSELF = "userspace.kb9.binding:kb9_component"
 
 local function send(method, path, body)
     local response, err = http_client.request(method, API .. path, {
         headers = { ["Content-Type"] = "application/json" },
-        body = json.encode(body),
+        body = body and json.encode(body) or nil,
     })
     if err then error(err) end
     return response.status_code, json.decode(assert(response.body))
@@ -73,6 +75,64 @@ local function define_tests()
             test.eq(status, 400)
             test.contains(body.error, "analysis_model is required")
             test.eq(stored_config(component_id).query_contract.binding_id, BASIC_SEARCH)
+        end)
+
+        it("sends new documents to the new embedder", function()
+            local component_id = create_kb()
+
+            local status = send("PUT", "/" .. component_id .. "/config", {
+                embed_contract = { binding_id = STUB_EMBEDDER },
+            })
+            test.eq(status, 200)
+            status = send("POST", "/" .. component_id .. "/embed_content", {
+                content = "The agreement renews every twelve months unless either party gives notice.",
+            })
+            test.eq(status, 200)
+
+            local _, listing = send("GET", "/" .. component_id .. "/browse")
+            test.eq(#listing.nodes, 1)
+            test.eq(listing.nodes[1].value, "made by the stub embedder")
+        end)
+
+        it("refuses implementations of another contract", function()
+            local component_id = create_kb()
+
+            for _, change in ipairs({
+                { query_contract = { binding_id = BASE_ITSELF } },
+                { query_contract = { binding_id = BASIC_EMBEDDER } },
+                { embed_contract = { binding_id = BASIC_SEARCH } },
+            }) do
+                local status, body = send("PUT", "/" .. component_id .. "/config", change)
+                test.eq(status, 400)
+                test.contains(body.error.message, "does not implement")
+            end
+
+            local result, err = as_owner():call("userspace.kb9.agents:update_kb9", {
+                kb_id = component_id,
+                query_implementation = BASIC_EMBEDDER,
+            })
+            test.is_nil(err)
+            test.is_false(result.success)
+            test.contains(result.error, "does not implement")
+
+            local config = stored_config(component_id)
+            test.eq(config.embed_contract.binding_id, BASIC_EMBEDDER)
+            test.eq(config.query_contract.binding_id, BASIC_SEARCH)
+        end)
+
+        it("does not create a base with an implementation of another contract", function()
+            for _, config in ipairs({
+                { embed_contract = { binding_id = BASIC_EMBEDDER }, query_contract = { binding_id = BASE_ITSELF } },
+                { embed_contract = { binding_id = BASIC_SEARCH }, query_contract = { binding_id = BASIC_SEARCH } },
+            }) do
+                local status, body = send("POST", "/create", {
+                    name = "Wrong",
+                    embedding_model = "test-embedding",
+                    config = config,
+                })
+                test.eq(status, 400)
+                test.contains(body.error.message, "does not implement")
+            end
         end)
 
         it("lets the agent tool change the settings", function()

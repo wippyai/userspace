@@ -3,6 +3,7 @@ local time = require("time")
 local component = require("component")
 local store = require("store")
 local consts = require("consts")
+local implementations = require("implementations")
 
 local function handle(request_dto)
     -- Validate request
@@ -50,6 +51,22 @@ local function handle(request_dto)
 
     -- Generate component ID
     local component_id = uuid.v7()
+
+    local embed_valid, embed_reason = implementations.check_embed(request_dto.config.embed_contract.binding_id, component_id)
+    if not embed_valid then
+        return {
+            success = false,
+            error = { code = "INVALID_EMBED_CONTRACT", message = embed_reason }
+        }
+    end
+
+    local query_valid, query_reason = implementations.check_query(request_dto.config.query_contract.binding_id, component_id)
+    if not query_valid then
+        return {
+            success = false,
+            error = { code = "INVALID_QUERY_CONTRACT", message = query_reason }
+        }
+    end
 
     -- Get component service
     local service, err = component.get_service()

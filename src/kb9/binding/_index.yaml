@@ -36,6 +36,7 @@ entries:
     imports:
       component: userspace.component:component
       consts: userspace.kb9:consts
+      implementations: userspace.kb9.binding:implementations
       store: userspace.kb9.persist:store
     method: handle
 
@@ -157,6 +158,18 @@ entries:
       store: userspace.kb9.persist:store
     method: handle
 
+  # userspace.kb9.binding:implementations
+  - name: implementations
+    kind: library.lua
+    meta:
+      comment: Checks that a binding implements the embed or query contract before a base takes it
+      tags:
+        - kb9
+        - config
+    source: file://implementations.lua
+    modules:
+      - contract
+
   # userspace.kb9.binding:kb9_component
   - name: kb9_component
     kind: contract.binding
@@ -253,5 +266,6 @@ entries:
       - time
     imports:
       consts: userspace.kb9:consts
+      implementations: userspace.kb9.binding:implementations
       store: userspace.kb9.persist:store
     method: handle
