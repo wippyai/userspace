@@ -53,11 +53,13 @@ local function handler()
 
     -- Validate access and get access level
     local access_level, access_err = component.validate_access(component_id, component.ACCESS.READ)
-    if not access_level then
+    -- A refused level is 0, which is true in Lua, so the error decides.
+    if access_err then
         local status_code = http.STATUS.INTERNAL_ERROR
-        if access_err and access_err:find("not found") then
+        local reason = tostring(access_err):lower()
+        if reason:find("not found", 1, true) then
             status_code = http.STATUS.NOT_FOUND
-        elseif access_err and (access_err:find("access denied") or access_err:find("Insufficient access")) then
+        elseif reason:find("access denied", 1, true) or reason:find("insufficient access", 1, true) then
             status_code = http.STATUS.FORBIDDEN
         end
 

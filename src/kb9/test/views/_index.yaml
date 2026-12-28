@@ -1,0 +1,6 @@
+version: "1.0"
+namespace: app.views.common
+
+entries:
+  - name: templates
+    kind: template.set

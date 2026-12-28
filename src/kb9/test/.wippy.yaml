@@ -1,0 +1,7 @@
+version: "1.0"
+workspace:
+  replacements:
+    userspace/kb9: ..
+
+override:
+  "userspace.kb9.query.adaptive:query_func:imports.llm": "app:stub_llm"

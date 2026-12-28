@@ -665,6 +665,7 @@ function KBProcess:handle_init_embed(command, reply_to)
     current_config.embed_contract = command.payload.embed_contract
     self.config.embed_contract = command.payload.embed_contract
     self.embed_binding = command.payload.embed_contract.binding_id
+    self.worker_pool.embed_binding = self.embed_binding
 
     -- Clear embed contract cache
     embed_lib.clear_cache()

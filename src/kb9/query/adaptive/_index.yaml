@@ -92,6 +92,7 @@ entries:
     modules:
       - ctx
       - text
+      - json
     imports:
       prompt: wippy.llm:prompt
       llm: wippy.llm:llm

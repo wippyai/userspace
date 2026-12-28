@@ -33,9 +33,10 @@ local function handler()
     local kb9_instance, kb9_err = component.open(component_id, component.ACCESS.READ, "userspace.kb9:kb9_contract")
     if not kb9_instance then
         local status_code = http.STATUS.INTERNAL_ERROR
-        if kb9_err and kb9_err:find("not found") then
+        local reason = tostring(kb9_err):lower()
+        if reason:find("not found", 1, true) then
             status_code = http.STATUS.NOT_FOUND
-        elseif kb9_err and (kb9_err:find("access denied") or kb9_err:find("Insufficient access")) then
+        elseif reason:find("access denied", 1, true) or reason:find("insufficient access", 1, true) then
             status_code = http.STATUS.FORBIDDEN
         end
 

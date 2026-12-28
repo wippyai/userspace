@@ -2,6 +2,7 @@ local ctx = require("ctx")
 local json = require("json")
 local time = require("time")
 local consts = require("consts")
+local implementations = require("implementations")
 
 local function handle(request_dto)
     -- Get component ID from context
@@ -33,6 +34,14 @@ local function handle(request_dto)
             }
         end
 
+        local valid, reason = implementations.check_embed(request_dto.embed_contract.binding_id, component_id)
+        if not valid then
+            return {
+                success = false,
+                error = { code = "INVALID_EMBED_CONTRACT", message = reason }
+            }
+        end
+
         table.insert(commands, {
             type = consts.COMMAND_TYPES.INIT_EMBED,
             payload = {
@@ -47,6 +56,14 @@ local function handle(request_dto)
             return {
                 success = false,
                 error = { code = "INVALID_QUERY_CONTRACT", message = "Query contract must have binding_id" }
+            }
+        end
+
+        local valid, reason = implementations.check_query(request_dto.query_contract.binding_id, component_id)
+        if not valid then
+            return {
+                success = false,
+                error = { code = "INVALID_QUERY_CONTRACT", message = reason }
             }
         end
 
