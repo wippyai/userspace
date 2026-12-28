@@ -146,6 +146,7 @@ entries:
     source: file://update_kb9.lua
     modules:
       - json
+      - registry
     imports:
       component: userspace.component:component
     method: handle

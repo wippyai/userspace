@@ -1,0 +1,33 @@
+directories:
+    modules: .wippy
+    src: .
+modules:
+    - name: userspace/component
+      version: 0.4.11
+      hash: 5b14a633df2104a0c1ddc44935b93764f0f8b1d46a68cc8b47b9637127d822a6
+    - name: userspace/contract
+      version: 0.4.1
+      hash: c154e2cc11ca94ddd368307aced96cfbbd411a58e74e46339d50b4a9befc1d65
+    - name: userspace/kb9
+      version: 0.0.0
+    - name: userspace/knowledge
+      version: 0.4.5
+      hash: 909fe9c6e1041850bd42af233e5a02fa132e0797335293675397aa2119bbf5db
+    - name: wippy/bootloader
+      version: 0.3.18
+      hash: c7e71b358539b450b49b55e725f60f2dac8218e1c596cf3a473ce71e36b10a9b
+    - name: wippy/llm
+      version: 0.5.36
+      hash: 0e5e5088818deb4a1e2d7409d9e3d67f7bcf4b525c8df418ba9f933a59049df9
+    - name: wippy/migration
+      version: 0.3.29
+      hash: ac116df297b54599a3169a836fcf7035f357974bdea1b0ac69e01b51107ce306
+    - name: wippy/security
+      version: 0.4.3
+      hash: f636859979e88b23647a78fb9aa8a553799de18750b0fb5fb085cbe21542c86c
+    - name: wippy/terminal
+      version: 0.4.6
+      hash: aa0c92b85c0dc2c96f00119a7eaa1ced569a2ac8899514d432aef0c910e73e63
+    - name: wippy/test
+      version: 0.4.25
+      hash: 7f173a9347ae2bc24ac01f9247696124cac6350b6c499e1d8a78950b49e45bae

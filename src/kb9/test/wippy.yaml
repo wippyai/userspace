@@ -1,0 +1,3 @@
+organization: userspace
+module: kb9-test
+description: Test application for the kb9 module

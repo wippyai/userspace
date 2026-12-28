@@ -58,10 +58,6 @@ local function handle(request_dto)
             [consts.COMMAND_TYPES.DELETE_NODE] = true,
             [consts.COMMAND_TYPES.DELETE_NODES] = true,
             [consts.COMMAND_TYPES.MOVE_NODE] = true,
-            [consts.COMMAND_TYPES.CREATE_EDGE] = true,
-            [consts.COMMAND_TYPES.UPDATE_EDGE] = true,
-            [consts.COMMAND_TYPES.DELETE_EDGE] = true,
-            [consts.COMMAND_TYPES.DELETE_EDGES] = true,
             [consts.COMMAND_TYPES.UPSERT_EMBEDDING] = true,
             [consts.COMMAND_TYPES.DELETE_EMBEDDING] = true
         }

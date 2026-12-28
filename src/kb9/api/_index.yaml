@@ -270,6 +270,7 @@ entries:
     modules:
       - http
       - json
+      - contract
     imports:
       component: userspace.component:component
     method: handler

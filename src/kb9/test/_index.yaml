@@ -1,0 +1,147 @@
+version: "1.0"
+namespace: app
+
+entries:
+  - name: db
+    kind: db.sql.sqlite
+    file: ":memory:"
+
+  - name: env_storage
+    kind: env.storage.memory
+
+  - name: processes
+    kind: process.host
+    lifecycle:
+      auto_start: true
+
+  # Requests run as a fixed actor, which owns the bases the tests create.
+  - name: gateway
+    kind: http.service
+    addr: 127.0.0.1:19088
+    lifecycle:
+      auto_start: true
+      security:
+        actor:
+          id: kb9-tester
+        groups:
+          - wippy.security:process
+
+  - name: api
+    kind: http.router
+    meta:
+      server: gateway
+    prefix: /api
+
+  - name: dep.userspace.kb9
+    kind: ns.dependency
+    component: userspace/kb9
+    version: "*"
+
+  - name: dep.userspace.component
+    kind: ns.dependency
+    component: userspace/component
+    version: "*"
+
+  - name: dep.userspace.contract
+    kind: ns.dependency
+    component: userspace/contract
+    version: "*"
+
+  - name: dep.userspace.knowledge
+    kind: ns.dependency
+    component: userspace/knowledge
+    version: "*"
+
+  - name: dep.wippy.llm
+    kind: ns.dependency
+    component: wippy/llm
+    version: "*"
+    parameters:
+      - name: process_host
+        value: app:processes
+      - name: env_storage
+        value: app:env_storage
+
+  - name: dep.wippy.test
+    kind: ns.dependency
+    component: wippy/test
+    version: "*"
+
+  - name: dep.wippy.security
+    kind: ns.dependency
+    component: wippy/security
+    version: "*"
+
+  - name: dep.wippy.migration
+    kind: ns.dependency
+    component: wippy/migration
+    version: "*"
+    parameters:
+      - name: app_db
+        value: app:db
+
+  - name: dep.wippy.bootloader
+    kind: ns.dependency
+    component: wippy/bootloader
+    version: "*"
+    parameters:
+      - name: application_host
+        value: app:processes
+      - name: env_storage
+        value: app:env_storage
+
+  - name: execute_commands_test
+    kind: function.lua
+    meta:
+      name: KB9 execute_commands
+      type: test
+      suite: kb9
+    source: file://execute_commands_test.lua
+    modules:
+      - funcs
+      - sql
+      - uuid
+    imports:
+      store: userspace.kb9.persist:store
+      test: wippy.test:test
+    method: run
+
+  - name: config_test
+    kind: function.lua
+    meta:
+      name: KB9 settings
+      type: test
+      suite: kb9
+    source: file://config_test.lua
+    modules:
+      - contract
+      - funcs
+      - http_client
+      - json
+      - security
+    imports:
+      store: userspace.kb9.persist:store
+      test: wippy.test:test
+    method: run
+
+  - name: stub_llm
+    kind: library.lua
+    source: file://stub_llm.lua
+    modules:
+      - json
+
+  - name: adaptive_search_test
+    kind: function.lua
+    meta:
+      name: KB9 adaptive search
+      type: test
+      suite: kb9
+    source: file://adaptive_search_test.lua
+    modules:
+      - funcs
+      - uuid
+    imports:
+      llm: app:stub_llm
+      store: userspace.kb9.persist:store
+      test: wippy.test:test
+    method: run

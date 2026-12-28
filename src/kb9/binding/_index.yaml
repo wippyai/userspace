@@ -151,6 +151,7 @@ entries:
     modules:
       - ctx
       - time
+      - json
     imports:
       consts: userspace.kb9:consts
       store: userspace.kb9.persist:store
@@ -249,6 +250,7 @@ entries:
     modules:
       - ctx
       - json
+      - time
     imports:
       consts: userspace.kb9:consts
       store: userspace.kb9.persist:store
